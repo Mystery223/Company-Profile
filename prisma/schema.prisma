@@ -1,0 +1,439 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// AUTHENTICATION & USER MODELS
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  emailVerificationCode String?   // 6-digit verification code
+  emailVerificationExpiry DateTime? // Expiry time for verification code
+  passwordResetCode String? // 6-digit reset code
+  passwordResetExpiry DateTime? // Expiry time for reset code
+  image         String?   // User avatar
+  password      String?   // Hashed password for email/password auth
+  role          Role      @default(CLIENT)
+  status        UserStatus @default(ACTIVE)
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  projects      Project[]              @relation("ClientProjects")
+  assignedProjects Project[]           @relation("FreelancerProjects")
+  freelancerProfile FreelancerProfile?
+  reviews       Review[]               @relation("ReviewByClient")
+  freelancerReviews Review[]           @relation("ReviewOfFreelancer")
+  bids          Bid[]
+  withdrawals   Withdrawal[]
+  invoices      Invoice[]
+  messages      Message[]
+  notifications Notification[]
+
+  // Timestamps
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?  @db.Text
+  access_token       String?  @db.Text
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?  @db.Text
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum Role {
+  CLIENT
+  FREELANCER
+  ADMIN
+}
+
+// ============================================
+// FREELANCER MODELS
+// ============================================
+
+model FreelancerProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  bio             String?  @db.Text
+  skills          String[] // Array of skill tags
+  hourlyRate      Float?
+  availability    Availability
+  portfolioUrl    String?
+  githubUrl       String?
+  linkedinUrl     String?
+  dribbbleUrl     String?
+  yearsExperience Int?
+  specializations String[] // e.g., ["React", "Next.js", "Node.js"]
+  cvUrl           String?
+  rating          Float    @default(0)
+  totalProjects   Int      @default(0)
+  completedProjects Int    @default(0)
+  status          FreelancerStatus @default(PENDING)
+
+  // Relations
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+enum Availability {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+}
+
+enum FreelancerStatus {
+  PENDING        // Awaiting approval
+  APPROVED       // Verified and active
+  REJECTED       // Application rejected
+  SUSPENDED      // Account suspended
+}
+
+// ============================================
+// PROJECT MODELS
+// ============================================
+
+model Project {
+  id                String         @id @default(cuid())
+  clientId          String
+  client            User           @relation("ClientProjects", fields: [clientId], references: [id], onDelete: Cascade)
+  freelancerId      String?
+  freelancer        User?          @relation("FreelancerProjects", fields: [freelancerId], references: [id], onDelete: SetNull)
+
+  title             String
+  description       String         @db.Text
+  serviceType       ServiceType
+  package           PackageType
+  budget            Float
+  status            ProjectStatus  @default(PENDING)
+  priority          Priority       @default(NORMAL)
+  expectedStartDate DateTime
+  deadline          DateTime?
+  requirements      Json?          // Flexible JSON for storing various requirement formats
+  attachments       String[]       // Array of file URLs from Cloudinary
+  
+  // Relations
+  milestones        Milestone[]
+  bids              Bid[]
+  review            Review?
+  invoice           Invoice?
+  messages          Message[]
+  deliverables      Deliverable[]
+
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+}
+
+enum ServiceType {
+  LANDING_PAGE
+  ECOMMERCE
+  DASHBOARD
+  CUSTOM
+}
+
+enum PackageType {
+  BASIC
+  STANDARD
+  PREMIUM
+}
+
+enum ProjectStatus {
+  PENDING        // Awaiting freelancer bidding
+  ASSIGNED       // Freelancer assigned, awaiting payment
+  IN_PROGRESS    // Payment done, work in progress
+  IN_REVIEW      // Deliverables submitted for review
+  REVISION       // Client requested revision
+  COMPLETED      // Project completed
+  CANCELLED      // Project cancelled
+}
+
+enum Priority {
+  NORMAL
+  URGENT
+}
+
+// ============================================
+// MILESTONE MODELS
+// ============================================
+
+model Milestone {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  description String?   @db.Text
+  amount      Float     @default(0)
+  status      MilestoneStatus @default(PENDING)
+  dueDate     DateTime?
+  completedAt DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// ============================================
+// DELIVERABLE MODELS
+// ============================================
+
+model Deliverable {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  description String?  @db.Text
+  fileUrl     String?
+  status      DeliverableStatus @default(PENDING_REVIEW)
+  submittedAt DateTime @default(now())
+  approvedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum DeliverableStatus {
+  PENDING_REVIEW
+  APPROVED
+  REVISION_REQUESTED
+}
+
+// ============================================
+// NOTIFICATION MODELS
+// ============================================
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String   @db.Text
+  type      NotificationType @default(INFO)
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  SUCCESS
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+// ============================================
+// BIDDING MODELS
+// ============================================
+
+model Bid {
+  id             String    @id @default(cuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  freelancerId   String
+  freelancer     User      @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+  proposedPrice  Float
+  estimatedDays  Int
+  coverLetter    String    @db.Text
+  status         BidStatus @default(PENDING)
+
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([projectId, freelancerId])
+}
+
+enum BidStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+// ============================================
+// REVIEW MODELS
+// ============================================
+
+model Review {
+  id                   String   @id @default(cuid())
+  projectId            String   @unique
+  project              Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  clientId             String
+  client               User     @relation("ReviewByClient", fields: [clientId], references: [id], onDelete: Cascade)
+  freelancerId         String?
+  freelancer           User?    @relation("ReviewOfFreelancer", fields: [freelancerId], references: [id], onDelete: SetNull)
+
+  // Ratings (1-5)
+  overallRating        Float
+  communicationRating  Float
+  qualityRating        Float
+  timelinessRating     Float
+
+  // Testimonial
+  testimonial          String   @db.Text
+  wouldRecommend       Boolean  @default(true)
+
+  // Media
+  images               String[]
+
+  // Metadata
+  isVerified           Boolean  @default(false)
+  isPublished          Boolean  @default(true)
+  isFeatured           Boolean  @default(false)
+  helpfulCount         Int      @default(0)
+
+  // Admin response
+  adminReply           String?  @db.Text
+  repliedAt            DateTime?
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+// ============================================
+// PAYMENT & INVOICE MODELS
+// ============================================
+
+model Invoice {
+  id          String        @id @default(cuid())
+  invoiceNo   String        @unique
+  projectId   String        @unique
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  clientId    String
+  client      User          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  amount      Float
+  tax         Float         @default(0)
+  discount    Float         @default(0)
+  totalAmount Float
+
+  status      InvoiceStatus @default(PENDING)
+  dueDate     DateTime
+  paidAt      DateTime?
+
+  paymentMethod String?
+  transactionId String?
+
+  items       Json?        // Array of invoice items
+  notes       String?      @db.Text
+  
+  payments    Payment[]
+
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  invoiceId       String
+  invoice         Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  amount          Float
+  paymentMethod   String
+  transactionId   String        @unique
+
+  status          PaymentStatus
+
+  metadata        Json?
+
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+// ============================================
+// WITHDRAWAL MODELS
+// ============================================
+
+model Withdrawal {
+  id            String           @id @default(cuid())
+  freelancerId  String
+  freelancer    User             @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+
+  amount        Float
+  bankName      String
+  accountNumber String
+  accountName   String
+
+  status        WithdrawalStatus @default(PENDING)
+  processedAt   DateTime?
+  notes         String?          @db.Text
+
+  createdAt     DateTime         @default(now())
+}
+
+enum WithdrawalStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+// ============================================
+// MESSAGES (For future real-time chat)
+// ============================================
+
+model Message {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  
+  content   String   @db.Text
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
